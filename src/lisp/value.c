@@ -47,11 +47,14 @@ Lisp *lisp_new(void) {
     L->s_set = lisp_intern(L, "set!");
     L->s_lambda = lisp_intern(L, "lambda");
     L->s_let = lisp_intern(L, "let");
+    L->s_letstar = lisp_intern(L, "let*");
     L->s_begin = lisp_intern(L, "begin");
     L->s_and = lisp_intern(L, "and");
     L->s_or = lisp_intern(L, "or");
     L->s_when = lisp_intern(L, "when");
     L->s_unless = lisp_intern(L, "unless");
+    L->s_while = lisp_intern(L, "while");
+    L->s_rest = lisp_intern(L, "&rest");
     return L;
 }
 
@@ -122,6 +125,19 @@ void lisp_gc(Lisp *L) {
             free_value(v);
             L->object_count--;
         }
+    }
+}
+
+Value *lisp_checkpoint(const Lisp *L) {
+    return L->objects;
+}
+
+void lisp_rewind(Lisp *L, Value *checkpoint) {
+    while (L->objects && L->objects != checkpoint) {
+        Value *v = L->objects;
+        L->objects = v->next;
+        free_value(v);
+        L->object_count--;
     }
 }
 
@@ -274,6 +290,8 @@ bool lisp_run(Lisp *L, LispThunk fn, void *ud) {
     jmp_buf buf;
     jmp_buf *volatile prev = L->catch_buf;
     volatile size_t roots = L->root_count;
+    volatile int depth = L->eval_depth;
+    volatile int pure = L->pure;
     bool ok;
     L->error[0] = '\0';
     L->catch_buf = &buf;
@@ -282,6 +300,8 @@ bool lisp_run(Lisp *L, LispThunk fn, void *ud) {
         ok = true;
     } else {
         L->root_count = roots;
+        L->eval_depth = depth;
+        L->pure = pure;
         ok = false;
     }
     L->catch_buf = prev;
