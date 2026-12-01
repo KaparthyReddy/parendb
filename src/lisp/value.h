@@ -22,6 +22,7 @@ typedef struct Value Value;
 typedef Value *(*BuiltinFn)(Lisp *L, Value *args);
 typedef void (*LispThunk)(Lisp *L, void *ud);
 typedef void (*ProcHook)(Lisp *L, Value *name, Value *params, Value *body, void *ud);
+typedef void (*LispWriteFn)(void *ud, const char *s, size_t n);
 
 typedef enum {
     V_NIL,
@@ -81,6 +82,11 @@ struct Lisp {
     size_t root_cap;
     jmp_buf *catch_buf;
     char error[LISP_ERROR_MAX];
+    int eval_depth;
+    int pure;
+    void *userdata;
+    LispWriteFn write_fn;
+    void *write_ud;
     ProcHook proc_hook;
     void *proc_hook_ud;
     Value *s_quote;
@@ -92,11 +98,14 @@ struct Lisp {
     Value *s_set;
     Value *s_lambda;
     Value *s_let;
+    Value *s_letstar;
     Value *s_begin;
     Value *s_and;
     Value *s_or;
     Value *s_when;
     Value *s_unless;
+    Value *s_while;
+    Value *s_rest;
 };
 
 Lisp *lisp_new(void);
@@ -104,6 +113,8 @@ void lisp_free(Lisp *L);
 void lisp_gc(Lisp *L);
 void lisp_root_push(Lisp *L, Value *v);
 void lisp_root_pop(Lisp *L);
+Value *lisp_checkpoint(const Lisp *L);
+void lisp_rewind(Lisp *L, Value *checkpoint);
 
 Value *lisp_alloc(Lisp *L, ValueType type);
 Value *lisp_int(Lisp *L, int64_t i);
