@@ -1,0 +1,10 @@
+((1 "alice" 30) (2 "bob" 25) (3 "carol" 41))
+((1 "alice" 30) (3 "carol" 41))
+(("carol" 82) ("alice" 60) ("bob" 50))
+2
+(2 "bob" 25)
+nil
+1
+(2 "bob" 26)
+1
+((1 "alice") (2 "bob"))
