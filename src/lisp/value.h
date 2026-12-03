@@ -20,6 +20,7 @@
 typedef struct Lisp Lisp;
 typedef struct Value Value;
 typedef Value *(*BuiltinFn)(Lisp *L, Value *args);
+typedef Value *(*FexprFn)(Lisp *L, Value *args, Value *env);
 typedef void (*LispThunk)(Lisp *L, void *ud);
 typedef void (*ProcHook)(Lisp *L, Value *name, Value *params, Value *body, void *ud);
 typedef void (*LispWriteFn)(void *ud, const char *s, size_t n);
@@ -59,6 +60,7 @@ struct Value {
         struct {
             const char *name;
             BuiltinFn fn;
+            FexprFn fexpr;
             int min_args;
             int max_args;
         } builtin;
