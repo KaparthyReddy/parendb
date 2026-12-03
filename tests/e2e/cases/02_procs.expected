@@ -1,0 +1,6 @@
+(("pen") ("book"))
+(("pen") ("gum"))
+((id int) (price real) (label text))
+(items)
+(expensive?)
+5
