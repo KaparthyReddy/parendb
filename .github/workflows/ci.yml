@@ -14,6 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make CC=${{ matrix.cc }} test
+      - run: make CC=${{ matrix.cc }} e2e
 
   sanitizers:
     runs-on: ubuntu-latest
