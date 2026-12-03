@@ -147,6 +147,9 @@ static Value *eval_args(Lisp *L, Value *args, Value *env) {
 
 static Value *call_function(Lisp *L, Value *fn, Value *args) {
     if (fn->type == V_BUILTIN) {
+        if (fn->u.builtin.fexpr) {
+            lisp_throw(L, "%s: special form cannot be used as a value", fn->u.builtin.name);
+        }
         long n = lisp_list_length(L, args);
         if (n < fn->u.builtin.min_args ||
             (fn->u.builtin.max_args >= 0 && n > fn->u.builtin.max_args)) {
@@ -386,6 +389,9 @@ static Value *eval_inner(Lisp *L, Value *expr, Value *env) {
             continue;
         }
         Value *fn = lisp_eval(L, head, env);
+        if (fn->type == V_BUILTIN && fn->u.builtin.fexpr) {
+            return fn->u.builtin.fexpr(L, rest, env);
+        }
         Value *args = eval_args(L, rest, env);
         if (fn->type == V_LAMBDA) {
             env = bind_params(L, fn, args);
