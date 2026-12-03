@@ -10,7 +10,7 @@ TEST_SRC := $(sort $(wildcard tests/test_*.c))
 TEST_OBJ := $(TEST_SRC:%.c=$(BUILD)/%.o)
 TEST_BIN := $(TEST_SRC:tests/%.c=$(BUILD)/tests/%)
 
-.PHONY: all test test-asan clean
+.PHONY: all test test-asan e2e clean
 .SECONDARY:
 
 ifneq ($(wildcard src/main.c),)
@@ -31,6 +31,9 @@ $(TEST_BIN): $(BUILD)/tests/%: $(BUILD)/tests/%.o $(LIB_OBJ)
 
 test: $(TEST_BIN)
 	@for t in $(TEST_BIN); do echo "== $$t"; ./$$t || exit 1; done
+
+e2e: $(BUILD)/parendb
+	BIN=$(BUILD)/parendb sh tests/e2e/run.sh
 
 test-asan:
 	$(MAKE) clean
