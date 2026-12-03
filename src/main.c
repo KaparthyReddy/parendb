@@ -4,13 +4,15 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "db/bindings.h"
+#include "db/db.h"
 #include "lisp/builtins.h"
 #include "lisp/eval.h"
 #include "lisp/printer.h"
 #include "lisp/reader.h"
 #include "lisp/value.h"
 
-#define PARENDB_VERSION "0.1.0"
+#define PARENDB_VERSION "0.2.0"
 
 typedef struct {
     Reader *reader;
@@ -26,6 +28,23 @@ typedef struct {
     const char *src;
     size_t len;
 } ParseJob;
+
+static Database *g_db = NULL;
+static char g_tmp[64] = "";
+
+static void cleanup(void) {
+    if (g_db) {
+        db_close(g_db);
+        g_db = NULL;
+    }
+    if (g_tmp[0] != '\0') {
+        char journal[80];
+        unlink(g_tmp);
+        snprintf(journal, sizeof journal, "%s-journal", g_tmp);
+        unlink(journal);
+        g_tmp[0] = '\0';
+    }
+}
 
 static void read_thunk(Lisp *L, void *ud) {
     ReadJob *job = ud;
@@ -127,14 +146,14 @@ static int run_file(Lisp *L, const char *path) {
     return rc;
 }
 
-static int repl(Lisp *L) {
+static int repl(Lisp *L, const char *db_label) {
     bool tty = isatty(STDIN_FILENO) != 0;
     char *buf = NULL;
     size_t len = 0;
     size_t cap = 0;
     char line[4096];
     if (tty) {
-        printf("parendb %s - type (exit) to quit\n", PARENDB_VERSION);
+        printf("parendb %s - database: %s - type (exit) to quit\n", PARENDB_VERSION, db_label);
     }
     for (;;) {
         if (tty) {
@@ -172,28 +191,84 @@ static int repl(Lisp *L) {
     return 0;
 }
 
-static void usage(void) {
-    fputs("usage: parendb [file.lisp | -e EXPR | --version | --help]\n", stderr);
+static void usage(FILE *out) {
+    fputs("usage: parendb [--db FILE] [-e EXPR] [script.lisp]\n"
+          "       parendb --version | --help\n",
+          out);
 }
 
 int main(int argc, char **argv) {
+    const char *db_path = NULL;
+    const char *expr = NULL;
+    const char *script = NULL;
+    for (int i = 1; i < argc; i++) {
+        const char *arg = argv[i];
+        if (strcmp(arg, "--version") == 0) {
+            printf("parendb %s\n", PARENDB_VERSION);
+            return 0;
+        }
+        if (strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0) {
+            usage(stdout);
+            return 0;
+        }
+        if (strcmp(arg, "--db") == 0 && i + 1 < argc) {
+            db_path = argv[++i];
+            continue;
+        }
+        if (strcmp(arg, "-e") == 0 && i + 1 < argc) {
+            expr = argv[++i];
+            continue;
+        }
+        if (arg[0] == '-' && arg[1] != '\0') {
+            usage(stderr);
+            return 2;
+        }
+        if (script) {
+            usage(stderr);
+            return 2;
+        }
+        script = arg;
+    }
+
+    atexit(cleanup);
+    bool temporary = db_path == NULL;
+    if (temporary) {
+        snprintf(g_tmp, sizeof g_tmp, "/tmp/parendb-XXXXXX");
+        int fd = mkstemp(g_tmp);
+        if (fd < 0) {
+            fprintf(stderr, "parendb: cannot create a temporary database\n");
+            g_tmp[0] = '\0';
+            return 1;
+        }
+        close(fd);
+        db_path = g_tmp;
+    }
+
+    char err[256];
+    g_db = db_open(db_path, 0, err, sizeof err);
+    if (!g_db) {
+        fprintf(stderr, "parendb: %s\n", err);
+        return 1;
+    }
+
     Lisp *L = lisp_new();
     lisp_install_builtins(L);
+    if (!db_install_bindings(L, g_db, err, sizeof err)) {
+        fprintf(stderr, "parendb: warning: %s\n", err);
+    }
+    lisp_gc(L);
+
     int rc = 0;
-    if (argc == 1) {
-        rc = repl(L);
-    } else if (strcmp(argv[1], "--version") == 0) {
-        printf("parendb %s\n", PARENDB_VERSION);
-    } else if (strcmp(argv[1], "--help") == 0) {
-        usage();
-    } else if (strcmp(argv[1], "-e") == 0 && argc >= 3) {
-        rc = run_source(L, argv[2], strlen(argv[2]), true, "-e");
-    } else if (argv[1][0] != '-') {
-        rc = run_file(L, argv[1]);
-    } else {
-        usage();
-        rc = 2;
+    if (script) {
+        rc = run_file(L, script);
+    }
+    if (expr && rc == 0) {
+        rc = run_source(L, expr, strlen(expr), true, "-e");
+    }
+    if (!script && !expr) {
+        rc = repl(L, temporary ? "(temporary)" : db_path);
     }
     lisp_free(L);
+    cleanup();
     return rc;
 }
