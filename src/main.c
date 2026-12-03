@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -71,6 +72,21 @@ static bool is_incomplete(Lisp *L, const char *src, size_t len) {
     }
     return strstr(L->error, "unclosed") != NULL || strstr(L->error, "unexpected end") != NULL ||
            strstr(L->error, "unterminated") != NULL;
+}
+
+static bool is_exit_command(const char *buf, size_t len) {
+    size_t start = 0;
+    while (start < len && isspace((unsigned char)buf[start])) {
+        start++;
+    }
+    size_t end = len;
+    while (end > start && isspace((unsigned char)buf[end - 1])) {
+        end--;
+    }
+    const char *p = buf + start;
+    size_t n = end - start;
+    return (n == 4 && (memcmp(p, "exit", 4) == 0 || memcmp(p, "quit", 4) == 0)) ||
+           (n == 5 && (memcmp(p, ".exit", 5) == 0 || memcmp(p, ".quit", 5) == 0));
 }
 
 static int run_source(Lisp *L, const char *src, size_t len, bool print_results, const char *label) {
@@ -153,7 +169,8 @@ static int repl(Lisp *L, const char *db_label) {
     size_t cap = 0;
     char line[4096];
     if (tty) {
-        printf("parendb %s - database: %s - type (exit) to quit\n", PARENDB_VERSION, db_label);
+        printf("parendb %s - database: %s - type (exit), exit or Ctrl-D to quit\n",
+               PARENDB_VERSION, db_label);
     }
     for (;;) {
         if (tty) {
@@ -173,8 +190,13 @@ static int repl(Lisp *L, const char *db_label) {
             }
             buf = grown;
         }
+        bool fresh = len == 0;
         memcpy(buf + len, line, n + 1);
         len += n;
+        if (fresh && is_exit_command(buf, len)) {
+            len = 0;
+            break;
+        }
         if (is_incomplete(L, buf, len)) {
             continue;
         }
@@ -253,6 +275,7 @@ int main(int argc, char **argv) {
 
     Lisp *L = lisp_new();
     lisp_install_builtins(L);
+    lisp_intern(L, "quit")->u.sym.global = lisp_intern(L, "exit")->u.sym.global;
     if (!db_install_bindings(L, g_db, err, sizeof err)) {
         fprintf(stderr, "parendb: warning: %s\n", err);
     }
